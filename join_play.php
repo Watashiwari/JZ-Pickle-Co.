@@ -20,7 +20,7 @@ if ($search != "") {
                 title LIKE ?
                 OR court_name LIKE ?
             )
-            ORDER BY play_date ASC";
+            ORDER BY play_date ASC, session_id ASC";
 
     $keyword = "%".$search."%";
     $params = array($keyword, $keyword);
@@ -29,13 +29,53 @@ if ($search != "") {
     $sql = "SELECT *
             FROM open_play_sessions
             WHERE status = 'Available'
-            ORDER BY play_date ASC";
+            ORDER BY play_date ASC, session_id ASC";
 
     $stmt = sqlsrv_query($conn, $sql);
 }
 
 if ($stmt == false)
     die(print_r(sqlsrv_errors(), true));
+
+/**
+ * Resolve a DateTimeImmutable from play_date if present,
+ * otherwise compute the next matching date from play_day starting from a base date.
+ */
+function resolve_session_date($raw_date, string $play_day, DateTimeImmutable $base_date): DateTimeImmutable {
+    if ($raw_date instanceof DateTimeInterface) {
+        return DateTimeImmutable::createFromInterface($raw_date);
+    }
+
+    if (!empty($raw_date)) {
+        $ts = strtotime((string)$raw_date);
+        if ($ts !== false) {
+            return (new DateTimeImmutable())->setTimestamp($ts);
+        }
+    }
+
+    $day_map = [
+        'sunday'    => 0,
+        'monday'    => 1,
+        'tuesday'   => 2,
+        'wednesday' => 3,
+        'thursday'  => 4,
+        'friday'    => 5,
+        'saturday'  => 6,
+    ];
+
+    $key = strtolower(trim($play_day));
+    if (isset($day_map[$key])) {
+        $target_dow = $day_map[$key];
+        $current_dow = (int)$base_date->format('w');
+        $days_ahead = ($target_dow - $current_dow + 7) % 7;
+        return $base_date->modify("+{$days_ahead} days");
+    }
+
+    // Default fallback date when both play_date and play_day are missing
+    return $base_date;
+}
+
+$base_session_date = new DateTimeImmutable('2026-12-04');
 
 ?>
 
@@ -153,7 +193,7 @@ if ($stmt == false)
                             type="text"
                             name="search"
                             placeholder="Search session title or court..."
-                            value="<?php echo isset($_GET['search']) ? htmlspecialchars($_GET['search']) : ''; ?>">
+                            value="<?php echo isset($_GET['search']) ? htmlspecialchars($_GET['search'], ENT_QUOTES, 'UTF-8') : ''; ?>">
 
                         <button type="submit" class="btn">
                             SEARCH
@@ -168,14 +208,22 @@ if ($stmt == false)
                 <div class="play-grid">
                     <?php
                         while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
-                            $session_id = $row['session_id'];
-                            $title = $row['title'];
-                            $court_name = $row['court_name'];
-                            $play_day = $row['play_day'];
-                            $start_time = $row['start_time']->format('h:i A');
-                            $end_time = $row['end_time']->format('h:i A');
-                            $skill_level = $row['skill_level'];
-                            $max_players = $row['max_players'];
+                            $session_id = (int)$row['session_id'];
+                            $title = htmlspecialchars((string)$row['title'], ENT_QUOTES, 'UTF-8');
+                            $court_name = htmlspecialchars((string)$row['court_name'], ENT_QUOTES, 'UTF-8');
+                            $play_day = trim((string)($row['play_day'] ?? ''));
+                            $start_time = ($row['start_time'] instanceof DateTimeInterface)
+                                ? $row['start_time']->format('h:i A')
+                                : date('h:i A', strtotime((string)$row['start_time']));
+                            $end_time = ($row['end_time'] instanceof DateTimeInterface)
+                                ? $row['end_time']->format('h:i A')
+                                : date('h:i A', strtotime((string)$row['end_time']));
+                            $skill_level = htmlspecialchars((string)$row['skill_level'], ENT_QUOTES, 'UTF-8');
+                            $max_players = (int)$row['max_players'];
+
+                            $resolved_date = resolve_session_date($row['play_date'] ?? null, $play_day, $base_session_date);
+                            $date_display = $resolved_date->format('l, F j, Y');
+                            $safe_date_display = htmlspecialchars($date_display, ENT_QUOTES, 'UTF-8');
 
                             $count_sql = "SELECT COUNT(*) AS total_players
                                           FROM open_play_players
@@ -188,12 +236,12 @@ if ($stmt == false)
                                 die(print_r(sqlsrv_errors(), true));
 
                             $count_row = sqlsrv_fetch_array($count_stmt, SQLSRV_FETCH_ASSOC);
-                            $players = $count_row['total_players'];
+                            $players = (int)$count_row['total_players'];
 
                             echo "<div class='play-card'>
                                     <h3>".$title."</h3>
                                     <p>📍 ".$court_name."</p>
-                                    <p>📅 ".$play_day."</p>
+                                    <p>📅 ".$safe_date_display."</p>
                                     <p>🕒 ".$start_time." - ".$end_time."</p>
                                     <p>👥 ".$skill_level."</p>
                                     <p>👤 ".$players." / ".$max_players." Players Joined</p>";

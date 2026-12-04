@@ -8,16 +8,16 @@ $current_page = "tournaments";
 
 $sql = "SELECT
             tournaments.*,
-            courts.court_name
+            COALESCE(courts.court_name, 'TBA') AS court_name
         FROM tournaments
-        INNER JOIN courts
-        ON tournaments.court_id = courts.court_id
-        WHERE tournaments.status = 'Upcoming'
+        LEFT JOIN courts
+            ON tournaments.court_id = courts.court_id
         ORDER BY tournaments.tournament_date ASC";
 
 $stmt = sqlsrv_query($conn, $sql);
-if ($stmt == false)
+if ($stmt == false) {
     die(print_r(sqlsrv_errors(), true));
+}
 
 ?>
 
@@ -76,13 +76,13 @@ if ($stmt == false)
                         while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
                             $tournament_id = (int)$row['tournament_id'];
                             $tournament_name_raw = (string)$row['tournament_name'];
-                            $court_name_raw = (string)$row['court_name'];
+                            $court_name_raw = (string)($row['court_name'] ?? 'TBA');
                             $fee_formatted = number_format((float)$row['registration_fee'], 0);
 
                             $tournament_name = htmlspecialchars($tournament_name_raw, ENT_QUOTES, 'UTF-8');
                             $court_name = htmlspecialchars($court_name_raw, ENT_QUOTES, 'UTF-8');
-                            $description = htmlspecialchars((string)$row['description'], ENT_QUOTES, 'UTF-8');
-                            $max_players = (int)$row['max_players'];
+                            $description = htmlspecialchars((string)($row['description'] ?? ''), ENT_QUOTES, 'UTF-8');
+                            $max_players = (int)($row['max_players'] ?? 0);
 
                             $t_date = ($row['tournament_date'] instanceof DateTimeInterface)
                                 ? $row['tournament_date']->format("Y-m-d")
@@ -103,72 +103,19 @@ if ($stmt == false)
                                     </div>
 
                                     <h3>".$tournament_name."</h3>
-                                    <p>📍 ".$court_name."</p>
-                                    <p>📝 ".$description."</p>
-                                    <p>👥 Max Players: ".$max_players."</p>
-                                    <h4>₱".$fee_formatted." Registration Fee</h4>";
+                                    <p>📍 ".$court_name."</p>";
+
+                            if ($description !== '') {
+                                echo "<p>📝 ".$description."</p>";
+                            }
+                            if ($max_players > 0) {
+                                echo "<p>👥 Max Players: ".$max_players."</p>";
+                            }
+
+                            echo "<h4>₱".$fee_formatted." Registration Fee</h4>";
 
                             if (isset($_SESSION['user_id'])) {
                                 echo "<a href='#' onclick='openJoinTournamentModal(".$js_name.", ".$js_date.", ".$js_court.", ".$js_fee.", ".$tournament_id."); return false;' class='btn'>REGISTER</a>";
-                            } else {
-                                echo "<a href='#' onclick='openLoginModal(); return false;' class='btn'>REGISTER</a>";
-                            }
-
-                            echo "</div>";
-                        }
-
-                        // Three default tournament cards
-                        $default_tournaments = [
-                            [
-                                'day' => '18',
-                                'month' => 'JUN',
-                                'name' => 'Cavite Classic Doubles',
-                                'court' => 'The Pickle Yard, Dasmarinas',
-                                'description' => 'Open Doubles Division for All Skill Levels',
-                                'max_players' => 40,
-                                'fee' => '550'
-                            ],
-                            [
-                                'day' => '22',
-                                'month' => 'AUG',
-                                'name' => 'Dasma Smash Invitational',
-                                'court' => 'Positive Ground Pickleball',
-                                'description' => 'Intermediate to Advanced Mixed Doubles',
-                                'max_players' => 48,
-                                'fee' => '700'
-                            ],
-                            [
-                                'day' => '14',
-                                'month' => 'NOV',
-                                'name' => 'JZ Year-End Grand Slam',
-                                'court' => 'Pickle 211, Dasmarinas',
-                                'description' => 'Championship Bracket & Open Social Division',
-                                'max_players' => 64,
-                                'fee' => '850'
-                            ]
-                        ];
-
-                        foreach ($default_tournaments as $item) {
-                            $date_label = $item['day'] . " " . $item['month'];
-                            $js_name = htmlspecialchars(json_encode($item['name']), ENT_QUOTES, 'UTF-8');
-                            $js_date = htmlspecialchars(json_encode($date_label), ENT_QUOTES, 'UTF-8');
-                            $js_court = htmlspecialchars(json_encode($item['court']), ENT_QUOTES, 'UTF-8');
-                            $js_fee = htmlspecialchars(json_encode((string)$item['fee']), ENT_QUOTES, 'UTF-8');
-
-                            echo "<div class='tournament-card'>
-                                    <div class='tournament-date'>
-                                        <span>".$item['day']."</span>
-                                        <p>".$item['month']."</p>
-                                    </div>
-
-                                    <h3>".htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8')."</h3>
-                                    <p>📍 ".htmlspecialchars($item['court'], ENT_QUOTES, 'UTF-8')."</p>
-                                    <p>📝 ".htmlspecialchars($item['description'], ENT_QUOTES, 'UTF-8')."</p>
-                                    <p>👥 Max Players: ".(int)$item['max_players']."</p>
-                                    <h4>₱".$item['fee']." Registration Fee</h4>";
-
-                            if (isset($_SESSION['user_id'])) {
-                                echo "<a href='#' onclick='openJoinTournamentModal(".$js_name.", ".$js_date.", ".$js_court.", ".$js_fee.", 0); return false;' class='btn'>REGISTER</a>";
                             } else {
                                 echo "<a href='#' onclick='openLoginModal(); return false;' class='btn'>REGISTER</a>";
                             }
