@@ -30,13 +30,29 @@ $sql = "SELECT
             tournaments.max_players,
             tournaments.registration_fee,
             tournaments.registration_deadline,
-            tournaments.status
+            tournaments.status,
+            COUNT(tournament_registrations.registration_id) AS registered_count
         FROM tournaments
         LEFT JOIN courts
             ON tournaments.court_id = courts.court_id
+        LEFT JOIN tournament_registrations
+            ON tournaments.tournament_id = tournament_registrations.tournament_id
+           AND tournament_registrations.status <> 'Cancelled'
         WHERE tournaments.tournament_name LIKE ?
            OR courts.court_name LIKE ?
            OR tournaments.status LIKE ?
+        GROUP BY
+            tournaments.tournament_id,
+            tournaments.tournament_name,
+            tournaments.court_id,
+            courts.court_name,
+            tournaments.tournament_date,
+            tournaments.start_time,
+            tournaments.end_time,
+            tournaments.max_players,
+            tournaments.registration_fee,
+            tournaments.registration_deadline,
+            tournaments.status
         ORDER BY tournaments.tournament_id ASC";
 
 $params = array(
@@ -46,8 +62,14 @@ $params = array(
 );
 
 $stmt = sqlsrv_query($conn, $sql, $params);
-if ($stmt == false)
+if ($stmt == false) {
     die(print_r(sqlsrv_errors(), true));
+}
+
+$tournaments = [];
+while ($r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
+    $tournaments[] = $r;
+}
 
 ?>
 
@@ -106,7 +128,7 @@ if ($stmt == false)
                             <th>Court</th>
                             <th>Date</th>
                             <th>Time</th>
-                            <th>Max Players</th>
+                            <th>Players</th>
                             <th>Fee</th>
                             <th>Deadline</th>
                             <th>Status</th>
@@ -114,12 +136,12 @@ if ($stmt == false)
                         </tr>
 
                         <?php
-                            if (sqlsrv_has_rows($stmt)) {
-                                while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
+                            if (!empty($tournaments)) {
+                                foreach ($tournaments as $row) {
                                     $tournament_id = (int)$row['tournament_id'];
-                                    $tournament_name = htmlspecialchars($row['tournament_name'], ENT_QUOTES, "UTF-8");
+                                    $tournament_name = htmlspecialchars((string)$row['tournament_name'], ENT_QUOTES, "UTF-8");
                                     $court_id_val = (int)($row['court_id'] ?? 0);
-                                    $court_name = htmlspecialchars($row['court_name'] ?? "TBA", ENT_QUOTES, "UTF-8");
+                                    $court_name = htmlspecialchars((string)($row['court_name'] ?? "TBA"), ENT_QUOTES, "UTF-8");
                                     $tournament_date = isset($row['tournament_date']) && $row['tournament_date'] ? $row['tournament_date']->format('Y-m-d') : "";
                                     $start_time = isset($row['start_time']) && $row['start_time'] ? $row['start_time']->format('h:i A') : "";
                                     $end_time = isset($row['end_time']) && $row['end_time'] ? $row['end_time']->format('h:i A') : "";
@@ -127,6 +149,8 @@ if ($stmt == false)
                                     $end_val = isset($row['end_time']) && $row['end_time'] ? $row['end_time']->format('H:i') : "";
                                     $time_range = trim($start_time." - ".$end_time, " -");
                                     $max_players = (int)$row['max_players'];
+                                    $registered_count = (int)($row['registered_count'] ?? 0);
+                                    $players_link = "<a href='tournament_registrations.php?tournament_id=".$tournament_id."' title='View tournament registrations' style='font-weight: 800; color: #032d0b; text-decoration: underline;'>".$registered_count." / ".$max_players."</a>";
                                     $fee_raw_val = htmlspecialchars((string)$row['registration_fee'], ENT_QUOTES, "UTF-8");
                                     $fee = number_format((float)$row['registration_fee'], 2);
                                     $deadline = isset($row['registration_deadline']) && $row['registration_deadline'] ? $row['registration_deadline']->format('Y-m-d') : "";
@@ -147,7 +171,7 @@ if ($stmt == false)
                                             <td>".$court_name."</td>
                                             <td>".$tournament_date."</td>
                                             <td>".$time_range."</td>
-                                            <td>".$max_players."</td>
+                                            <td>".$players_link."</td>
                                             <td>₱".$fee."</td>
                                             <td>".$deadline."</td>
                                             <td>".$status_badge."</td>

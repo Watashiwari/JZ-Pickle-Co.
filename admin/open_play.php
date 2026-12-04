@@ -36,8 +36,9 @@ $params = array(
 );
 
 $stmt = sqlsrv_query($conn, $sql, $params);
-if ($stmt == false)
+if ($stmt == false) {
     die(print_r(sqlsrv_errors(), true));
+}
 
 ?>
 
@@ -106,18 +107,30 @@ if ($stmt == false)
                             if (sqlsrv_has_rows($stmt)) {
                                 while ($row = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC)) {
                                     $session_id = (int)$row['session_id'];
-                                    $title = htmlspecialchars($row['title'], ENT_QUOTES, "UTF-8");
-                                    $court_name = htmlspecialchars($row['court_name'], ENT_QUOTES, "UTF-8");
+                                    $title = htmlspecialchars((string)$row['title'], ENT_QUOTES, "UTF-8");
+                                    $court_name = htmlspecialchars((string)$row['court_name'], ENT_QUOTES, "UTF-8");
                                     $play_date = isset($row['play_date']) && $row['play_date'] ? $row['play_date']->format('Y-m-d') : "";
                                     $start_time = isset($row['start_time']) && $row['start_time'] ? $row['start_time']->format('h:i A') : "";
                                     $end_time = isset($row['end_time']) && $row['end_time'] ? $row['end_time']->format('h:i A') : "";
                                     $start_24 = isset($row['start_time']) && $row['start_time'] ? $row['start_time']->format('H:i') : "";
                                     $end_24 = isset($row['end_time']) && $row['end_time'] ? $row['end_time']->format('H:i') : "";
                                     $time_range = trim($start_time." - ".$end_time, " -");
-                                    $skill_level = htmlspecialchars($row['skill_level'], ENT_QUOTES, "UTF-8");
+                                    $skill_level = htmlspecialchars((string)$row['skill_level'], ENT_QUOTES, "UTF-8");
                                     $max_players_val = (int)$row['max_players'];
-                                    $players_display = "0 / ".$max_players_val;
-                                    $status = htmlspecialchars($row['status'], ENT_QUOTES, "UTF-8");
+                                    $status = htmlspecialchars((string)$row['status'], ENT_QUOTES, "UTF-8");
+
+                                    // Count joined players for this session
+                                    $count_sql = "SELECT COUNT(*) AS total_players
+                                                  FROM open_play_players
+                                                  WHERE open_play_id = ?
+                                                    AND status = 'Joined'";
+                                    $count_stmt = sqlsrv_query($conn, $count_sql, array($session_id));
+                                    $joined_players = 0;
+                                    if ($count_stmt !== false && ($c_row = sqlsrv_fetch_array($count_stmt, SQLSRV_FETCH_ASSOC))) {
+                                        $joined_players = (int)$c_row['total_players'];
+                                    }
+
+                                    $players_link = "<a href='manage_open_play.php?id=".$session_id."' title='View session players' style='font-weight: 800; color: #032d0b; text-decoration: underline;'>".$joined_players." / ".$max_players_val."</a>";
 
                                     if ($row['status'] == "Available") {
                                         $status_badge = "<span class='status-available'>Available</span>";
@@ -127,35 +140,35 @@ if ($stmt == false)
                                         $status_badge = "<span class='status-pending'>".$status."</span>";
                                     }
 
-                                echo "<tr>
-                                        <td>".$session_id."</td>
-                                        <td>".$title."</td>
-                                        <td>".$court_name."</td>
-                                        <td>".$play_date."</td>
-                                        <td>".$time_range."</td>
-                                        <td>".$skill_level."</td>
-                                        <td>".$players_display."</td>
-                                        <td>".$status_badge."</td>
-                                        <td>
-                                            <button type='button' class='btn-confirm'
-                                                data-id='".$session_id."'
-                                                data-title='".$title."'
-                                                data-court='".$court_name."'
-                                                data-date='".$play_date."'
-                                                data-skill='".$skill_level."'
-                                                data-start='".$start_24."'
-                                                data-end='".$end_24."'
-                                                data-max-players='".$max_players_val."'
-                                                data-status='".$status."'
-                                                onclick='openEditSessionModal(this)'>Edit</button>
-                                            <button
-                                                type='button'
-                                                class='btn-cancel'
-                                                onclick='openDeleteModal(".$session_id.")'>
-                                                Delete
-                                            </button>
-                                        </td>
-                                    </tr>";
+                                    echo "<tr>
+                                            <td>".$session_id."</td>
+                                            <td>".$title."</td>
+                                            <td>".$court_name."</td>
+                                            <td>".$play_date."</td>
+                                            <td>".$time_range."</td>
+                                            <td>".$skill_level."</td>
+                                            <td>".$players_link."</td>
+                                            <td>".$status_badge."</td>
+                                            <td>
+                                                <button type='button' class='btn-confirm'
+                                                    data-id='".$session_id."'
+                                                    data-title='".$title."'
+                                                    data-court='".$court_name."'
+                                                    data-date='".$play_date."'
+                                                    data-skill='".$skill_level."'
+                                                    data-start='".$start_24."'
+                                                    data-end='".$end_24."'
+                                                    data-max-players='".$max_players_val."'
+                                                    data-status='".$status."'
+                                                    onclick='openEditSessionModal(this)'>Edit</button>
+                                                <button
+                                                    type='button'
+                                                    class='btn-cancel'
+                                                    onclick='openDeleteModal(".$session_id.")'>
+                                                    Delete
+                                                </button>
+                                            </td>
+                                        </tr>";
                                 }
                             } else {
                                 echo "<tr>
